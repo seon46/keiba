@@ -254,7 +254,10 @@ class JobQueue:
             error = None
             if incomplete:
                 names = [meeting.get("name") or "不明" for meeting in discovery.get("unavailable_meetings", [])]
-                error = IncompleteDay("開催一覧に未公開の区画があります: " + ", ".join(names))
+                unresolved = discovery.get("unresolved_cards") or []
+                error = IncompleteDay("; ".join(
+                    ([f"開催一覧に未公開の区画があります: {', '.join(names)}"] if names else [])
+                    + ([f"レースIDを決められないカードがあります: {' / '.join(unresolved[:3])}"] if unresolved else [])))
             self._finish(task, "failed" if incomplete else "done", snapshot_id=observation.id,
                          items=len(discovery["race_ids"]), result=discovery, error=error)
 
@@ -516,7 +519,7 @@ class Worker:
     def process(self, task: Task) -> None:
         if task.kind == "day":
             observation, html, cached = self.load(urls.list_url(task.day, task.region), task.force_refresh)
-            discovered = urls.discover_day(html, day=task.day, region=task.region, allow_partial=True)
+            discovered = urls.discover_day(html, day=task.day, region=task.region, allow_partial=True, lenient=True)
             self.queue.complete_day(task, observation, discovered)
             items = len(discovered["race_ids"])
         elif task.kind == "race":

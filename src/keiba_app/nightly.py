@@ -266,8 +266,10 @@ def run_nightly(app: App, *, force_fit=False, only=None, skip=(), python=None, e
                     engine.discover(today())
                     result = engine.predict_day(today(), origin='nightly',
                                                 progress=lambda **message: write(message.get('message', '')))
+                    # a region whose list could not be read is noted (no meeting that day also reads as one)
                     record('precompute', 'ok', started, predicted=len(result['predicted']),
-                           skipped=len(result['skipped']))
+                           skipped=len(result['skipped']),
+                           **({'list_errors': engine.discover_errors} if engine.discover_errors else {}))
                 except (ValueError, OSError, sqlite3.Error) as exc:
                     overall = 'warning' if overall == 'ok' else overall
                     record('precompute', 'error', started, message=str(exc)[:300])

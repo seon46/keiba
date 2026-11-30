@@ -88,6 +88,8 @@ def parser() -> argparse.ArgumentParser:
     listing = commands.add_parser('list', help='指定日のレースIDを表示')
     listing.add_argument('--date', required=True, type=iso_date)
     listing.add_argument('--region', choices=('central', 'local'), required=True)
+    listing.add_argument('--lenient', action='store_true',
+                         help='アプリ用：リンクのないカードは同じ開催の他のレースIDとR番号から補い、補えないカードは除いて報告')
     backfill = commands.add_parser('backfill', help='期間内の全開催日・全レースを継続収集（同条件で再開）')
     backfill.add_argument('--years', type=int, default=5, help='日本時間で昨日までの過去N年間（既定: 5）')
     backfill.add_argument('--start-date', type=iso_date)
@@ -372,7 +374,9 @@ def main(argv: list[str] | None = None) -> int:
                        snapshot_id=observation.id)
         elif args.command == 'list':
             observation, html, cached = load(urls.list_url(args.date, args.region))
-            report(date=args.date, region=args.region, **urls.discover_day(html, day=args.date, region=args.region),
+            report(date=args.date, region=args.region,
+                   **urls.discover_day(html, day=args.date, region=args.region, allow_partial=args.lenient,
+                                       lenient=args.lenient),
                    cached=cached, retrieved_at=observation.retrieved_at)
         return 0
     except (FetchError, StorageError, ValueError, OSError, sqlite3.Error) as exc:
