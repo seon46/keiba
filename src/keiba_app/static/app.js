@@ -299,7 +299,9 @@ async function dayView(day) {
           route();
           if (job.status === 'done') {
             const c = job.result.counts;
-            showJob({status: 'done', label: 'レース一覧', message: `中央${c.central}レース・地方${c.local}レースを取得しました`});
+            const errors = job.result.errors || {};
+            const failed = Object.entries(errors).map(([region, text]) => `${region === 'central' ? '中央' : '地方'}：${text}`).join(' / ');
+            showJob({status: 'done', label: 'レース一覧', message: `中央${c.central}レース・地方${c.local}レースを取得しました${failed ? `（読めなかった一覧：${failed}）` : ''}`});
           }
         });
       } catch (e) { alertJob(e); event.target.disabled = false; }
