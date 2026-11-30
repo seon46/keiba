@@ -130,7 +130,8 @@ def _declared_field_size(card) -> int | None:
     return next(iter(counts)) if counts else None
 
 
-def discover_day(html: str, *, day: str, region: str, allow_partial: bool = False) -> dict:
+def discover_day(html: str, *, day: str, region: str, allow_partial: bool = False,
+                 lenient: bool = False) -> dict:
     """Discover every race card in one official daily-list response.
 
     The empty central list fragment does not contain its requested date. Its
@@ -139,6 +140,12 @@ def discover_day(html: str, *, day: str, region: str, allow_partial: bool = Fals
     Neither dates nor regions are decoded from the twelve-digit race IDs.
     With allow_partial, explicitly unpublished meetings are reported separately;
     their absence is never converted to an empty or complete day.
+
+    ``lenient`` is for the app's day view, which must not lose a whole day to one odd card: a card without a
+    race link takes the race ID of its meeting's other cards with its own race number ("5R"), reported in
+    ``inferred_race_ids``; a card that cannot be resolved that way is left out and reported in
+    ``unresolved_cards`` (the day is then not ``complete``).  An inferred ID is checked again when its race
+    page is read (the page must carry that race ID and the day).
     """
     source_url = list_url(day, region)
     compact = date.fromisoformat(day).strftime("%Y%m%d")
@@ -235,6 +242,7 @@ def discover_day(html: str, *, day: str, region: str, allow_partial: bool = Fals
     identifiers = []
     field_sizes = {}
     absolute_host_verified = False
+    unlinked = []
     for card in cards:
         meeting = card.find_parent(class_="RaceList_DataList")
         if meeting is None or meeting not in meetings:
@@ -255,16 +263,46 @@ def discover_day(html: str, *, day: str, region: str, allow_partial: bool = Fals
             card_ids.add(values[0])
             if urlsplit(anchor["href"]).hostname == host:
                 absolute_host_verified = True
+        if lenient and len(card_ids) != 1:
+            unlinked.append((card, meeting))
+            continue
         if len(card_ids) != 1:
             raise ValueError("レースカードを1つのレースIDに対応付けできません。")
         identifier = next(iter(card_ids))
         identifiers.append(identifier)
         field_sizes[identifier] = _declared_field_size(card)
-    if len(set(identifiers)) != len(cards):
+    if len(set(identifiers)) != len(cards) - len(unlinked):
         raise ValueError("レースカード数と一意なレースID数が一致しません。")
+    inferred, unresolved = [], []
+    for card, meeting in unlinked:
+        text = card.get_text(" ", strip=True)
+        number = re.match(r"(\d{1,2})\s*R\b", text)
+        if len({value for anchor in card.select("a[href]")
+                for value in parse_qs(urlsplit(anchor["href"]).query).get("race_id", [])}) > 1:
+            number = None  # links to several races: not guessed
+        siblings = {identifier[:10] for other in meeting.select(".RaceList_DataItem")
+                    for identifier in [_card_identifier(other, identifiers)] if identifier}
+        candidate = f"{next(iter(siblings))}{int(number[1]):02d}" if number and len(siblings) == 1 else None
+        if candidate is None or candidate in identifiers:
+            unresolved.append(text[:80])
+            continue
+        identifiers.append(candidate)
+        field_sizes[candidate] = _declared_field_size(card)
+        inferred.append(candidate)
     return {"race_ids": sorted(identifiers), "empty": False,
             "day_verified": bool(observed_days),
             "region_verified": bool(markers) or absolute_host_verified,
             "card_count": len(cards), "meeting_count": len(meetings),
             "field_sizes": field_sizes, "empty_evidence": None,
-            "complete": not unavailable_meetings, "unavailable_meetings": unavailable_meetings}
+            "complete": not unavailable_meetings and not unresolved, "unavailable_meetings": unavailable_meetings,
+            **({"inferred_race_ids": sorted(inferred), "unresolved_cards": unresolved} if lenient else {})}
+
+
+def _card_identifier(card, known):
+    """The already resolved race ID a card links to (its primary race link), or None."""
+    for anchor in card.select("a[href]"):
+        values = parse_qs(urlsplit(anchor["href"]).query).get("race_id", [])
+        if (urlsplit(anchor["href"]).path.endswith(("/race/shutuba.html", "/race/result.html"))
+                and len(values) == 1 and values[0] in known):
+            return values[0]
+    return None

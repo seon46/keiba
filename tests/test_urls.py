@@ -189,6 +189,25 @@ class URLTests(unittest.TestCase):
             with self.subTest(cards=cards), self.assertRaises(ValueError):
                 discover_day(daily_fragment(cards), day='2021-10-16', region='central')
 
+    def test_lenient_mode_fills_a_card_without_links_from_its_meeting(self):
+        unlinked = '<li class="RaceList_DataItem"><div class="Race_Num">5R</div> 2歳新馬 <div class="RaceData">12:20 芝1600m 14頭</div></li>'
+        html = daily_fragment([race_card('202105040304'), unlinked, race_card('202105040306')])
+        with self.assertRaises(ValueError):  # without lenient a card without a race link is an error
+            discover_day(html, day='2021-10-16', region='central')
+        found = discover_day(html, day='2021-10-16', region='central', lenient=True)
+        self.assertEqual(found['race_ids'], ['202105040304', '202105040305', '202105040306'])
+        self.assertEqual(found['inferred_race_ids'], ['202105040305'])
+        self.assertEqual(found['field_sizes']['202105040305'], 14)
+        self.assertTrue(found['complete'])
+        # no number, or the number of a race already listed: left out and reported, the rest is kept
+        for card in ('<li class="RaceList_DataItem">読み込み中</li>',
+                     '<li class="RaceList_DataItem"><div class="Race_Num">4R</div></li>'):
+            found = discover_day(daily_fragment([race_card('202105040304'), card]), day='2021-10-16',
+                                 region='central', lenient=True)
+            self.assertEqual(found['race_ids'], ['202105040304'])
+            self.assertEqual(len(found['unresolved_cards']), 1)
+            self.assertFalse(found['complete'])
+
     def test_empty_blocked_broken_and_header_only_pages_are_errors(self):
         good = daily_fragment([race_card('202105040301')])
         for html in ('', '<html>403 Forbidden</html>', good[:-6],

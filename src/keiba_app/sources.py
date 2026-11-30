@@ -231,7 +231,7 @@ class Scraper:
         return code, messages
 
     def discover(self, day, region, *, refresh=True):
-        code, messages = self.run('list', '--date', day, '--region', region, refresh=refresh, timeout=300)
+        code, messages = self.run('list', '--date', day, '--region', region, '--lenient', refresh=refresh, timeout=300)
         listed = [message for message in messages if 'race_ids' in message]
         if code != 0 or not listed:
             detail = ' '.join(message.get('text', '') for message in messages).replace('ERROR: ', '')[-300:]
